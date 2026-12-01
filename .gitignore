@@ -1,0 +1,8 @@
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# dataset and old model (not in the repo)
+data/
+safe_unsafe_model.keras

@@ -1,0 +1,11 @@
+tensorflow
+pillow
+numpy
+PySide6
+# Phase 2 features
+watchdog                # folder monitoring
+pyudev                  # USB drive detection (Linux)
+nudenet                 # YOLOv8 region detector (ONNX, offline)
+onnxruntime             # runs the YOLO model
+opencv-python-headless  # video frames
+# optional system tool: ffmpeg (keeps audio + H.264 output for blurred videos)
