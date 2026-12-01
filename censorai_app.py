@@ -6,6 +6,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -29,6 +30,7 @@ MEDIA_EXTS = EXTS + VIDEO_EXTS
 TMP_TAG = ".censorai-tmp"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(APP_DIR, "safe_unsafe_model_v2.keras")
+TFLITE_PATH = os.path.join(APP_DIR, "safe_unsafe_model_v2.tflite")   # small model used on github
 DEFAULT_THRESHOLD = 0.55
 BLUR_RADIUS = 25
 BATCH_SIZE = 32
@@ -100,10 +102,37 @@ def load_for_model(path, size):
     return np.asarray(im, dtype="float32")
 
 
+# tflite model (smaller copy of the keras model)
+class TFLiteModel:
+    def __init__(self, path):
+        try:
+            from ai_edge_litert.interpreter import Interpreter
+        except ImportError:
+            import tensorflow as tf
+            Interpreter = tf.lite.Interpreter
+        self.interp = Interpreter(model_path=path, num_threads=WORKERS)
+        self.inp = self.interp.get_input_details()[0]
+        self.out = self.interp.get_output_details()[0]
+        self.input_shape = tuple(self.inp["shape"])
+        self.lock = threading.Lock()
+
+    def predict(self, batch):
+        with self.lock:
+            self.interp.resize_tensor_input(self.inp["index"], batch.shape)
+            self.interp.allocate_tensors()
+            self.interp.set_tensor(self.inp["index"], batch.astype("float32"))
+            self.interp.invoke()
+            return self.interp.get_tensor(self.out["index"])
+
+
 # model prediction (normal + mirror image average)
 def keras_scores(model, batch):
-    p1 = model(batch, training=False).numpy()[:, 0]
-    p2 = model(batch[:, :, ::-1, :], training=False).numpy()[:, 0]
+    if isinstance(model, TFLiteModel):
+        run = model.predict
+    else:
+        run = lambda b: model(b, training=False).numpy()
+    p1 = run(batch)[:, 0]
+    p2 = run(batch[:, :, ::-1, :])[:, 0]
     return (p1 + p2) / 2
 
 
@@ -601,8 +630,11 @@ class ModelLoader(QThread):
     def run(self):
         try:
             os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
-            import tensorflow as tf
-            model = tf.keras.models.load_model(self.path)
+            if self.path.endswith(".tflite"):
+                model = TFLiteModel(self.path)
+            else:
+                import tensorflow as tf
+                model = tf.keras.models.load_model(self.path)
             h, w = model.input_shape[1:3]
             size = (int(w or 160), int(h or 160))
         except Exception as exc:
@@ -856,7 +888,7 @@ class BackgroundService(QObject):
         print(f"[CensorAI] Monitor Service started. Folders: {folders or 'none'}; "
               f"threshold {self.cfg['threshold']}; USB auto-scan {self.cfg['usb_autoscan']}", flush=True)
         self.usb.start()
-        path = MODEL_PATH if os.path.isfile(MODEL_PATH) else os.path.join(APP_DIR, "safe_unsafe_model_v2.keras")
+        path = MODEL_PATH if os.path.isfile(MODEL_PATH) else TFLITE_PATH
         self.loader = ModelLoader(path)
         self.loader.loaded.connect(self.on_model_loaded)
         self.loader.failed.connect(lambda msg: (notify("AI engine could not start", msg),
@@ -1446,14 +1478,14 @@ class MainWindow(QMainWindow):
 
     # model loading
     def _autoload_model(self):
-        for p in (MODEL_PATH, os.path.join(APP_DIR, "safe_unsafe_model_v2.keras")):
+        for p in (MODEL_PATH, TFLITE_PATH):
             if os.path.isfile(p):
                 self.loader = ModelLoader(p)
                 self.loader.loaded.connect(self.on_model_loaded)
                 self.loader.failed.connect(self.on_model_failed)
                 self.loader.start()
                 return
-        self.on_model_failed(f"AI model not found:\n{MODEL_PATH}")
+        self.on_model_failed(f"AI model not found:\n{TFLITE_PATH}\n(unzip safe_unsafe_model_v2.zip first)")
 
     def on_model_loaded(self, model, size, detector, det_err):
         self.loader.wait()

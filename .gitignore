@@ -6,3 +6,7 @@ __pycache__/
 # dataset and old model (not in the repo)
 data/
 safe_unsafe_model.keras
+
+# model files (the repo has the zipped tflite model)
+safe_unsafe_model_v2.keras
+safe_unsafe_model_v2.tflite

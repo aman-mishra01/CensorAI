@@ -20,12 +20,25 @@ CensorAI is a desktop app (my MCA capstone project) that scans folders, USB driv
 
 The classifier was retrained with soft labels (`sexy` = 0.5) and balanced safe/unsafe batches. This cut validation loss from **0.46 to 0.22**.
 
-| Metric (10,000 test images, threshold 0.55) | Value |
+| Metric (full Keras model, 10,000 test images, threshold 0.55) | Value |
 |---|---|
 | Accuracy | 94.9% |
 | Precision | 96.8% |
 | Recall | 92.8% |
 | ROC AUC | 0.990 |
+
+### TFLite model in this repository
+
+Because of GitHub's file-size limit, this repository ships the model as **TensorFlow Lite (float16)**, zipped: `safe_unsafe_model_v2.zip` contains `safe_unsafe_model_v2.tflite`. The full Keras model is 23.7 MB and the TFLite model is 4.8 MB.
+
+I compared the two on 2,000 test images (threshold 0.55). The TFLite model gives the same safe/unsafe decision on **99.9%** of images:
+
+| Model | Accuracy | Precision | Recall |
+|---|---|---|---|
+| Keras (full) | 95.6% | 97.7% | 93.5% |
+| TFLite float16 (this repo) | 95.5% | 97.5% | 93.4% |
+
+The app loads `safe_unsafe_model_v2.keras` if it is present. Otherwise it uses the TFLite model.
 
 ## Tech stack
 
@@ -36,18 +49,19 @@ Python, TensorFlow/Keras (MobileNetV2), NudeNet YOLOv8 (ONNX Runtime), OpenCV, P
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+unzip safe_unsafe_model_v2.zip         # gives safe_unsafe_model_v2.tflite
 python censorai_app.py                 # GUI
 python censorai_app.py --status        # background service status
 python censorai_app.py --install-service --add-folder ~/Downloads
 ```
 
-The model file `safe_unsafe_model_v2.keras` must be next to `censorai_app.py`. USB detection and the background service target Linux (udev and systemd).
+The model file (`safe_unsafe_model_v2.tflite`, or the full `.keras` model) must be next to `censorai_app.py`. USB detection and the background service target Linux (udev and systemd).
 
 ## Repository layout
 
 ```
 censorai_app.py            the app (GUI, scanner, blur, USB/folder watchers, service)
-safe_unsafe_model_v2.keras trained MobileNetV2 classifier
+safe_unsafe_model_v2.zip   trained MobileNetV2 classifier (TFLite float16, zipped)
 training/retrain.py        fine-tuning script (soft labels, balanced sampling)
 training/detect_eval.py    compares YOLO detector settings
 training/blur_eval.py      checks that blurred images no longer show detectable parts
